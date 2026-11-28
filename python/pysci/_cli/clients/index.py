@@ -392,7 +392,20 @@ class IndexClient:
         for row in rows:
             hit = _catalog_row(row, index)
             assert isinstance(row, dict)  # Validated by _catalog_row.
-            hit["campaign_matches"] = row.get("campaign_matches")
+            for field in (
+                "campaign_matches",
+                "categories",
+                "keywords",
+                "revoked",
+                "citing_publications",
+                "upvotes",
+                "downvotes",
+                "proven_at",
+                "publisher_names",
+                "admission_accounts",
+            ):
+                if field in row:
+                    hit[field] = row[field]
             results.append(hit)
         return results, next_cursor, scope
 

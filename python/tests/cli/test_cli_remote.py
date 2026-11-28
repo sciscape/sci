@@ -542,6 +542,8 @@ def test_campaign_search_uses_index_resolution_and_keeps_server_cursor(world: Wo
             "id": digest * 64,
             "title": "Decoding",
             "abstract": "An abstract",
+            "revoked": False,
+            "citing_publications": 12,
             "public_key": {"x": "example"},
             "accepted_at": "2026-11-07T12:00:00Z",
             "campaign_matches": {"cited_campaigns": [{"id": world.digest}], "subjects": []},
@@ -568,6 +570,7 @@ def test_campaign_search_uses_index_resolution_and_keeps_server_cursor(world: Wo
     group = first.result["groups"][0]
     assert group["scope"]["id"] == "neuroscience"
     assert group["results"][0]["id"] == "sha256:" + "a" * 64
+    assert group["results"][0]["citing_publications"] == 12
     assert group["results"][0]["campaign_matches"]["cited_campaigns"] == [{"id": world.digest}]
     second = world.cli("search", "--cursor", first.result["next_cursor"], "--json")
     assert second.code == 0, second.json

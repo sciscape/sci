@@ -346,6 +346,10 @@ def _describe(result: Result, groups: list[dict[str, Any]], cursor: str | None) 
             result.say(f"== local: {', '.join(group['folders'])}")
         else:
             result.say(f"== {group['source']} (catalog metadata, not verified locally)")
+        scope = group.get("scope")
+        if isinstance(scope, dict) and scope.get("title"):
+            canonical = scope.get("canonical_id") or scope.get("id")
+            result.say(f"    Campaign {scope['title']} ({canonical})")
         for hit in group["results"]:
             result.say(f"{hit['id']}  {hit['title']}")
             if group["kind"] == "local":
