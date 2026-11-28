@@ -330,6 +330,69 @@ class IndexClient:
         results = [_catalog_row(row, index) for row in rows[: limit + 1]]
         return results[:limit], len(results) > limit, index
 
+    def search_campaign(
+        self,
+        deadline: Deadline,
+        *,
+        campaign: str,
+        query: str | None,
+        category: tuple[str, str] | None,
+        domain: str | None,
+        key_x: str | None,
+        contributions_only: bool,
+        cursor: str | None,
+        limit: int,
+    ) -> tuple[list[dict[str, Any]], str | None, dict[str, JsonValue]]:
+        index = self.discover(deadline)
+        base = index.extra_url("campaign_search_url")
+        if base is None:
+            raise unsupported(
+                "campaign search", self.origin, "descriptor needs campaign_search_url"
+            )
+        params = {"campaign": campaign, "limit": str(limit)}
+        if query:
+            params.update(q=query, sort="latest")
+        if category:
+            params.update(scheme=category[0], code=category[1])
+        if domain:
+            params["account"] = f"domain:{domain}"
+        if key_x:
+            params["key"] = key_x
+        if contributions_only:
+            params["membership"] = "contributions"
+        if cursor:
+            params["cursor"] = cursor
+        url = (
+            base
+            + ("&" if urllib.parse.urlsplit(base).query else "?")
+            + urllib.parse.urlencode(params)
+        )
+        response = self.http.get(url, deadline=deadline, max_bytes=16 << 20)
+        if response.status != 200:
+            result = service_result(response, "campaign search")
+            error = result["error"]
+            raise CliError(
+                error["code"], error["message"], result["exit_code"], retryable=error["retryable"]
+            )
+        payload = response.json_object("campaign search response")
+        rows = payload.get("results")
+        scope = payload.get("scope")
+        next_cursor = payload.get("next_cursor")
+        if (
+            not isinstance(rows, list)
+            or len(rows) > limit
+            or not isinstance(scope, dict)
+            or (next_cursor is not None and (not isinstance(next_cursor, str) or not next_cursor))
+        ):
+            raise CliError("invalid_response", "invalid campaign search results", Exit.INVALID)
+        results = []
+        for row in rows:
+            hit = _catalog_row(row, index)
+            assert isinstance(row, dict)  # Validated by _catalog_row.
+            hit["campaign_matches"] = row.get("campaign_matches")
+            results.append(hit)
+        return results, next_cursor, scope
+
 
 def _retryable_error(response: Response) -> bool:
     if response.content_type != "application/json":

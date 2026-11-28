@@ -6,6 +6,7 @@ import argparse
 import base64
 import binascii
 import json
+import re
 import sqlite3
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,7 @@ from ..storage.catalog import SEARCHED_FIELDS, Catalog, LocalHit, ScanReport, is
 from ..storage.local_publish import remember_folder
 
 CURSOR_VERSION = 1
+CAMPAIGN_SCOPE = re.compile(r"(?:[a-z][a-z0-9-]{0,39}|[0-9a-f]{64})\Z")
 
 
 def _encode_cursor(state: dict[str, Any]) -> str:
@@ -77,11 +79,20 @@ def _resolve_sources(
 
 def run(args: argparse.Namespace, ctx: Context) -> Result:
     category = tuple(args.category) if args.category else None
+    campaign = args.campaign
+    if campaign:
+        campaign = campaign.removeprefix("sci:sha256:").removeprefix("sha256:")
+        if not CAMPAIGN_SCOPE.fullmatch(campaign):
+            raise CliError(
+                "invalid_arguments", "--campaign needs a field slug or a full SCI digest"
+            )
     request: dict[str, Any] = {
         "q": args.query,
         "category": list(category) if category else None,
         "key_x": args.key_x,
         "domain": args.domain,
+        "campaign": campaign,
+        "contributions_only": args.contributions_only,
         "limit": args.limit,
     }
     positions: dict[str, Any] = {}
@@ -104,15 +115,26 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
         folders, origins = list(state["folders"]), list(state["origins"])
         positions = dict(state.get("positions", {}))
     else:
-        folders, origins, explicit = _resolve_sources(ctx, args.in_)
+        folders, origins, explicit = _resolve_sources(
+            ctx, args.in_ or (["@index"] if campaign else None)
+        )
     query: str | None = request["q"]
     limit: int = request["limit"]
     if limit < 1:
         raise CliError("invalid_arguments", "--limit must be positive")
-    if origins and not (query or request["category"] or request["key_x"] or request["domain"]):
+    if request["contributions_only"] and not request["campaign"]:
+        raise CliError("invalid_arguments", "--contributions-only needs --campaign")
+    if request["campaign"] and (folders or not origins or limit > 100):
+        raise CliError(
+            "invalid_arguments", "--campaign needs only index sources and a limit of at most 100"
+        )
+    if origins and not (
+        query or request["category"] or request["key_x"] or request["domain"] or request["campaign"]
+    ):
         raise CliError(
             "missing_query",
-            "searching an index needs QUERY or a filter (--category, --key-x, --domain); "
+            "searching an index needs QUERY or a filter "
+            "(--campaign, --category, --key-x, --domain); "
             "only local folders can be listed without one",
         )
     if request["domain"] and folders:
@@ -172,6 +194,14 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
             "category": request["category"],
             "key_x": request["key_x"],
             "domain": request["domain"],
+            **(
+                {
+                    "campaign": request["campaign"],
+                    "contributions_only": bool(request["contributions_only"]),
+                }
+                if request["campaign"]
+                else {}
+            ),
         },
         "limit": limit,
         "groups": groups,
@@ -267,10 +297,28 @@ def _remote(
     }
     client = IndexClient(ctx.http, origin)
     try:
+        deadline = ctx.deadline(args.timeout)
+        category_filter = (category[0], category[1]) if category else None
+        if request["campaign"]:
+            rows, next_cursor, scope = client.search_campaign(
+                deadline,
+                campaign=request["campaign"],
+                query=query,
+                category=category_filter,
+                domain=request["domain"],
+                key_x=request["key_x"],
+                contributions_only=bool(request["contributions_only"]),
+                cursor=after if isinstance(after, str) else None,
+                limit=limit,
+            )
+            group["scope"] = scope
+            group["results"] = rows
+            group["more"] = next_cursor is not None
+            return group, next_cursor, group["more"]
         rows, more, _ = client.search(
-            ctx.deadline(args.timeout),
+            deadline,
             query=query,
-            category=(category[0], category[1]) if category else None,
+            category=category_filter,
             domain=request["domain"],
             key_x=request["key_x"],
             after=(after[0], after[1]) if isinstance(after, list) else None,
@@ -326,7 +374,8 @@ class _LimitAction(argparse.Action):
 COMMAND = Command(
     name="search",
     usage_hint=(
-        "search [QUERY] [--in SOURCE ...] [--category SCHEME CODE] [--key-x X] [--domain DOMAIN] "
+        "search [QUERY] [--in SOURCE ...] [--campaign SCOPE] "
+        "[--category SCHEME CODE] [--key-x X] [--domain DOMAIN] "
         "[--limit N] [--cursor TOKEN] [--json]"
     ),
     summary="Search local campaigns, remote catalogs, or both.",
@@ -339,6 +388,8 @@ Sources (repeat --in to combine; duplicates are merged):
 Without --in, the current folder is searched offline. Without QUERY or a
 filter, local folders are listed; use --limit and --cursor to page through
 them. Index sources need QUERY or a filter.
+--campaign searches an index-defined field or campaign and its subcampaigns.
+It requires an index advertising campaign search in its descriptor.
 
 Local search verifies new or changed ZIPs completely (SCI protocol §6.4),
 caches their metadata and README text in catalog.sqlite (keyed by verified
@@ -364,6 +415,17 @@ results are returned and marked partial.
             nargs=2,
             metavar=("SCHEME", "CODE"),
             help="exact category filter, e.g. arxiv cs.LG",
+        ),
+        arg(
+            "--campaign",
+            metavar="SCOPE",
+            help="field slug or full SCI campaign digest (index only)",
+        ),
+        arg(
+            "--contributions-only",
+            action="store_true",
+            default=None,
+            help="include papers that cite a campaign within the scope",
         ),
         arg("--key-x", metavar="X", help="signer public key x filter"),
         arg("--domain", metavar="DOMAIN", help="admission-time domain association (remote only)"),
@@ -394,6 +456,7 @@ admission time and publication URL), and a continuation token.""",
     examples=(
         'sci search "neural decoding" --in ./campaign-a --in ./campaign-b',
         'sci search "neural decoding" --in @local --in https://sciscape.io',
+        'sci search "neural decoding" --in https://sciscape.io --campaign neuroscience --json',
     ),
     run=run,
     timeout=True,

@@ -314,3 +314,18 @@ counts at most one contribution per eligible account, combines opposing keys wit
 account, and excludes self-votes and revoked/blocked keys from ranking. A
 successful submission confirms storage, not that the vote adds a point.
 There are no credits or review rewards in this command.
+
+
+### Scoped campaign search
+
+An index can advertise a `campaign_search_url` for editorial field and
+campaign search. Use the field slug or full SCI digest with `--campaign`.
+The index resolves the subcampaigns and equivalent charters.
+
+```sh
+sci search "neural decoding" --in https://sciscape.io --campaign neuroscience --json
+```
+
+Omit the query to browse. Use `--contributions-only` for papers with a
+campaign citation, and continue with the returned cursor. With no explicit
+source, the command uses the configured index.
