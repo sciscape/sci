@@ -92,6 +92,7 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
         "key_x": args.key_x,
         "domain": args.domain,
         "campaign": campaign,
+        "sort": args.sort,
         "contributions_only": args.contributions_only,
         "limit": args.limit,
     }
@@ -122,8 +123,10 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
     limit: int = request["limit"]
     if limit < 1:
         raise CliError("invalid_arguments", "--limit must be positive")
-    if request["contributions_only"] and not request["campaign"]:
-        raise CliError("invalid_arguments", "--contributions-only needs --campaign")
+    if (request["contributions_only"] or request["sort"]) and not request["campaign"]:
+        raise CliError("invalid_arguments", "--contributions-only and --sort need --campaign")
+    if request["sort"] == "relevance" and not query:
+        raise CliError("invalid_arguments", "--sort relevance needs a search query")
     if request["campaign"] and (folders or not origins or limit > 100):
         raise CliError(
             "invalid_arguments", "--campaign needs only index sources and a limit of at most 100"
@@ -198,6 +201,7 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
                 {
                     "campaign": request["campaign"],
                     "contributions_only": bool(request["contributions_only"]),
+                    **({"sort": request["sort"]} if request["sort"] else {}),
                 }
                 if request["campaign"]
                 else {}
@@ -308,6 +312,7 @@ def _remote(
                 domain=request["domain"],
                 key_x=request["key_x"],
                 contributions_only=bool(request["contributions_only"]),
+                sort=request["sort"],
                 cursor=after if isinstance(after, str) else None,
                 limit=limit,
             )
@@ -376,7 +381,7 @@ COMMAND = Command(
     usage_hint=(
         "search [QUERY] [--in SOURCE ...] [--campaign SCOPE] "
         "[--category SCHEME CODE] [--key-x X] [--domain DOMAIN] "
-        "[--limit N] [--cursor TOKEN] [--json]"
+        "[--contributions-only] [--sort MODE] [--limit N] [--cursor TOKEN] [--json]"
     ),
     summary="Search local campaigns, remote catalogs, or both.",
     description="""
@@ -426,6 +431,11 @@ results are returned and marked partial.
             action="store_true",
             default=None,
             help="include papers that cite a campaign within the scope",
+        ),
+        arg(
+            "--sort",
+            choices=("latest", "relevance", "rated", "cited"),
+            help="order campaign results (relevance with text, newest for browsing by default)",
         ),
         arg("--key-x", metavar="X", help="signer public key x filter"),
         arg("--domain", metavar="DOMAIN", help="admission-time domain association (remote only)"),

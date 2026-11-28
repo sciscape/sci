@@ -107,6 +107,7 @@ class World:
             assert params["campaign"] == ["neuroscience"]
             assert params["q"] == ["decoding"]
             assert params["membership"] == ["contributions"]
+            assert params["sort"] == ["rated"]
             assert params["scheme"] == ["arxiv"] and params["code"] == ["q-bio.NC"]
             assert params["limit"] == ["1"]
             if not first:
@@ -554,6 +555,8 @@ def test_campaign_search_uses_index_resolution_and_keeps_server_cursor(world: Wo
         "--campaign",
         "neuroscience",
         "--contributions-only",
+        "--sort",
+        "rated",
         "--category",
         "arxiv",
         "q-bio.NC",

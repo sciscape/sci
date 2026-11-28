@@ -327,5 +327,6 @@ sci search "neural decoding" --in https://sciscape.io --campaign neuroscience --
 ```
 
 Omit the query to browse. Use `--contributions-only` for papers with a
-campaign citation, and continue with the returned cursor. With no explicit
+campaign citation. Use `--sort` to change the result order, and continue with
+the returned cursor. With no explicit
 source, the command uses the configured index.

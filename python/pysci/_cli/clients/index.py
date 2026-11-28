@@ -340,6 +340,7 @@ class IndexClient:
         domain: str | None,
         key_x: str | None,
         contributions_only: bool,
+        sort: str | None,
         cursor: str | None,
         limit: int,
     ) -> tuple[list[dict[str, Any]], str | None, dict[str, JsonValue]]:
@@ -351,7 +352,9 @@ class IndexClient:
             )
         params = {"campaign": campaign, "limit": str(limit)}
         if query:
-            params.update(q=query, sort="latest")
+            params["q"] = query
+        if sort:
+            params["sort"] = sort
         if category:
             params.update(scheme=category[0], code=category[1])
         if domain:
