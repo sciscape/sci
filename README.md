@@ -52,8 +52,8 @@ uv tool install .
 pip install .
 ```
 
-For development, use `uv sync` and `uv run sci --help`. Package version 0.3.0
-adds signed Sciscape voting; the SCI protocol remains at draft 0.1.
+For development, use `uv sync` and `uv run sci --help`. Package version 0.4.0
+adds campaign-scoped catalog search. The SCI protocol remains at draft 0.1.
 
 ## First workflow
 

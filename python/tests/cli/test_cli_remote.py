@@ -39,6 +39,7 @@ class World:
     submit_script: list[Reply] = field(default_factory=list)
     catalog: list[dict[str, Any]] = field(default_factory=list)
     catalog_enabled: bool = True
+    campaign_search_enabled: bool = True
     tampered: bytes = b""
 
     @property
@@ -67,6 +68,8 @@ class World:
             if self.catalog_enabled:
                 descriptor["catalog_schema"] = "sciscape_catalog_v1"
                 descriptor["catalog_url"] = origin + "/api/catalog"
+            if self.campaign_search_enabled:
+                descriptor["campaign_search_url"] = origin + "/api/search"
             return json_reply(200, descriptor)
         if path == f"/api/publications/{self.digest}/sources":
             if self.lookup is None:
@@ -98,6 +101,32 @@ class World:
             return json_reply(200, {"id": self.digest, "retained_count": 1, "results": []})
         if path == "/api/catalog/publications":
             return self.catalog_reply(request, parsed.query)
+        if path == "/api/search":
+            params = urllib.parse.parse_qs(parsed.query)
+            first = "cursor" not in params
+            assert params["campaign"] == ["neuroscience"]
+            assert params["q"] == ["decoding"]
+            assert params["contributions_only"] == ["1"]
+            assert params["range"] == ["all"]
+            assert params["sort"] == ["rated"]
+            assert params["scheme"] == ["arxiv"] and params["code"] == ["q-bio.NC"]
+            assert params["limit"] == ["1"]
+            if not first:
+                assert params["cursor"] == ["next-page"]
+            return json_reply(
+                200,
+                {
+                    "scope": {
+                        "type": "field",
+                        "campaign": "neuroscience",
+                        "canonical_id": None,
+                        "label": "Neuroscience",
+                        "contributions_only": True,
+                    },
+                    "results": self.catalog[:1] if first else self.catalog[1:],
+                    "next_cursor": "next-page" if first else None,
+                },
+            )
         # archives
         name, _, rest = path.lstrip("/").partition("/")
         if rest == "archive.json":
@@ -512,3 +541,70 @@ def test_submit_repository_address_sends_descriptor(
         "descriptors": [descriptor],
         "account": {"type": "domain", "id": "lab.example"},
     }
+
+
+def test_campaign_search_uses_index_resolution_and_keeps_server_cursor(world: World) -> None:
+    world.catalog = [
+        {
+            "id": digest * 64,
+            "title": "Decoding",
+            "abstract": "An abstract",
+            "revoked": False,
+            "citing_publications": 12,
+            "public_key": {"x": "example"},
+            "accepted_at": "2026-11-07T12:00:00Z",
+            "match_reasons": {
+                "campaigns": [
+                    {"cited_id": world.digest, "canonical_id": world.digest, "title": "Campaign"}
+                ],
+                "subjects": [],
+            },
+        }
+        for digest in ["a", "b"]
+    ]
+    assert world.cli("index", world.origin).code == 0
+    first = world.cli(
+        "search",
+        "decoding",
+        "--campaign",
+        "neuroscience",
+        "--contributions-only",
+        "--sort",
+        "rated",
+        "--category",
+        "arxiv",
+        "q-bio.NC",
+        "--limit",
+        "1",
+        "--json",
+    )
+    assert first.code == 0, first.json
+    group = first.result["groups"][0]
+    assert group["scope"]["campaign"] == "neuroscience"
+    assert group["results"][0]["id"] == "sha256:" + "a" * 64
+    assert group["results"][0]["citing_publications"] == 12
+    assert group["results"][0]["match_reasons"]["campaigns"][0]["cited_id"] == world.digest
+    second = world.cli("search", "--cursor", first.result["next_cursor"], "--json")
+    assert second.code == 0, second.json
+    assert second.result["groups"][0]["results"][0]["id"] == "sha256:" + "b" * 64
+    assert second.result["next_cursor"] is None
+
+    world.campaign_search_enabled = False
+    unsupported = world.cli("search", "--campaign", "neuroscience", "--json")
+    assert unsupported.code == 4
+    assert unsupported.json["errors"][0]["code"] == "unsupported_capability"
+
+
+@pytest.mark.parametrize("scope", ["sha256:" + "a" * 12, "sci:sha256:" + "a" * 12, ""])
+def test_campaign_search_rejects_invalid_digest_scope(world: World, scope: str) -> None:
+    result = world.cli("search", "--in", world.origin, "--campaign", scope, "--json")
+    assert result.json["errors"][0]["code"] == "invalid_arguments"
+    assert not any(r.path.startswith("/api/search") for r in world.server.requests)
+
+
+def test_campaign_search_rejects_a_limit_above_the_api_page_size(world: World) -> None:
+    result = world.cli(
+        "search", "--in", world.origin, "--campaign", "neuroscience", "--limit", "21", "--json"
+    )
+    assert result.json["errors"][0]["code"] == "invalid_arguments"
+    assert not any(r.path.startswith("/api/search") for r in world.server.requests)
