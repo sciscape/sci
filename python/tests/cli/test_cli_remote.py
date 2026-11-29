@@ -106,7 +106,8 @@ class World:
             first = "cursor" not in params
             assert params["campaign"] == ["neuroscience"]
             assert params["q"] == ["decoding"]
-            assert params["membership"] == ["contributions"]
+            assert params["contributions_only"] == ["1"]
+            assert params["range"] == ["all"]
             assert params["sort"] == ["rated"]
             assert params["scheme"] == ["arxiv"] and params["code"] == ["q-bio.NC"]
             assert params["limit"] == ["1"]
@@ -115,7 +116,13 @@ class World:
             return json_reply(
                 200,
                 {
-                    "scope": {"id": "neuroscience", "title": "Neuroscience"},
+                    "scope": {
+                        "type": "field",
+                        "campaign": "neuroscience",
+                        "canonical_id": None,
+                        "label": "Neuroscience",
+                        "contributions_only": True,
+                    },
                     "results": self.catalog[:1] if first else self.catalog[1:],
                     "next_cursor": "next-page" if first else None,
                 },
@@ -546,7 +553,12 @@ def test_campaign_search_uses_index_resolution_and_keeps_server_cursor(world: Wo
             "citing_publications": 12,
             "public_key": {"x": "example"},
             "accepted_at": "2026-11-07T12:00:00Z",
-            "campaign_matches": {"cited_campaigns": [{"id": world.digest}], "subjects": []},
+            "match_reasons": {
+                "campaigns": [
+                    {"cited_id": world.digest, "canonical_id": world.digest, "title": "Campaign"}
+                ],
+                "subjects": [],
+            },
         }
         for digest in ["a", "b"]
     ]
@@ -568,10 +580,10 @@ def test_campaign_search_uses_index_resolution_and_keeps_server_cursor(world: Wo
     )
     assert first.code == 0, first.json
     group = first.result["groups"][0]
-    assert group["scope"]["id"] == "neuroscience"
+    assert group["scope"]["campaign"] == "neuroscience"
     assert group["results"][0]["id"] == "sha256:" + "a" * 64
     assert group["results"][0]["citing_publications"] == 12
-    assert group["results"][0]["campaign_matches"]["cited_campaigns"] == [{"id": world.digest}]
+    assert group["results"][0]["match_reasons"]["campaigns"][0]["cited_id"] == world.digest
     second = world.cli("search", "--cursor", first.result["next_cursor"], "--json")
     assert second.code == 0, second.json
     assert second.result["groups"][0]["results"][0]["id"] == "sha256:" + "b" * 64
@@ -581,3 +593,18 @@ def test_campaign_search_uses_index_resolution_and_keeps_server_cursor(world: Wo
     unsupported = world.cli("search", "--campaign", "neuroscience", "--json")
     assert unsupported.code == 4
     assert unsupported.json["errors"][0]["code"] == "unsupported_capability"
+
+
+@pytest.mark.parametrize("scope", ["sha256:" + "a" * 12, "sci:sha256:" + "a" * 12, ""])
+def test_campaign_search_rejects_invalid_digest_scope(world: World, scope: str) -> None:
+    result = world.cli("search", "--in", world.origin, "--campaign", scope, "--json")
+    assert result.json["errors"][0]["code"] == "invalid_arguments"
+    assert not any(r.path.startswith("/api/search") for r in world.server.requests)
+
+
+def test_campaign_search_rejects_a_limit_above_the_api_page_size(world: World) -> None:
+    result = world.cli(
+        "search", "--in", world.origin, "--campaign", "neuroscience", "--limit", "21", "--json"
+    )
+    assert result.json["errors"][0]["code"] == "invalid_arguments"
+    assert not any(r.path.startswith("/api/search") for r in world.server.requests)

@@ -350,7 +350,7 @@ class IndexClient:
             raise unsupported(
                 "campaign search", self.origin, "descriptor needs campaign_search_url"
             )
-        params = {"campaign": campaign, "limit": str(limit)}
+        params = {"campaign": campaign, "limit": str(limit), "range": "all"}
         if query:
             params["q"] = query
         if sort:
@@ -362,7 +362,7 @@ class IndexClient:
         if key_x:
             params["key"] = key_x
         if contributions_only:
-            params["membership"] = "contributions"
+            params["contributions_only"] = "1"
         if cursor:
             params["cursor"] = cursor
         url = (
@@ -393,7 +393,7 @@ class IndexClient:
             hit = _catalog_row(row, index)
             assert isinstance(row, dict)  # Validated by _catalog_row.
             for field in (
-                "campaign_matches",
+                "match_reasons",
                 "categories",
                 "keywords",
                 "revoked",

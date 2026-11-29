@@ -11,6 +11,8 @@ import sqlite3
 from pathlib import Path
 from typing import Any
 
+from pysci.ids import is_digest
+
 from ..clients.index import IndexClient
 from ..config import CATALOG_FILE, normalize_origin
 from ..context import Context
@@ -21,7 +23,8 @@ from ..storage.catalog import SEARCHED_FIELDS, Catalog, LocalHit, ScanReport, is
 from ..storage.local_publish import remember_folder
 
 CURSOR_VERSION = 1
-CAMPAIGN_SCOPE = re.compile(r"(?:[a-z][a-z0-9-]{0,39}|[0-9a-f]{64})\Z")
+FIELD_SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+CAMPAIGN_PAGE_SIZE = 20
 
 
 def _encode_cursor(state: dict[str, Any]) -> str:
@@ -80,9 +83,13 @@ def _resolve_sources(
 def run(args: argparse.Namespace, ctx: Context) -> Result:
     category = tuple(args.category) if args.category else None
     campaign = args.campaign
-    if campaign:
-        campaign = campaign.removeprefix("sci:sha256:").removeprefix("sha256:")
-        if not CAMPAIGN_SCOPE.fullmatch(campaign):
+    if campaign is not None:
+        if campaign.startswith(("sci:sha256:", "sha256:")):
+            campaign = campaign.rsplit(":", 1)[1]
+            valid_scope = is_digest(campaign)
+        else:
+            valid_scope = len(campaign) <= 64 and FIELD_SLUG.fullmatch(campaign) is not None
+        if not valid_scope:
             raise CliError(
                 "invalid_arguments", "--campaign needs a field slug or a full SCI digest"
             )
@@ -127,9 +134,10 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
         raise CliError("invalid_arguments", "--contributions-only and --sort need --campaign")
     if request["sort"] == "relevance" and not query:
         raise CliError("invalid_arguments", "--sort relevance needs a search query")
-    if request["campaign"] and (folders or not origins or limit > 100):
+    if request["campaign"] and (folders or not origins or limit > CAMPAIGN_PAGE_SIZE):
         raise CliError(
-            "invalid_arguments", "--campaign needs only index sources and a limit of at most 100"
+            "invalid_arguments",
+            f"--campaign needs only index sources and a limit of at most {CAMPAIGN_PAGE_SIZE}",
         )
     if origins and not (
         query or request["category"] or request["key_x"] or request["domain"] or request["campaign"]
@@ -347,9 +355,10 @@ def _describe(result: Result, groups: list[dict[str, Any]], cursor: str | None) 
         else:
             result.say(f"== {group['source']} (catalog metadata, not verified locally)")
         scope = group.get("scope")
-        if isinstance(scope, dict) and scope.get("title"):
-            canonical = scope.get("canonical_id") or scope.get("id")
-            result.say(f"    Campaign {scope['title']} ({canonical})")
+        if isinstance(scope, dict) and scope.get("label"):
+            canonical = scope.get("canonical_id")
+            suffix = f" ({canonical})" if canonical else ""
+            result.say(f"    {scope['label']}{suffix}")
         for hit in group["results"]:
             result.say(f"{hit['id']}  {hit['title']}")
             if group["kind"] == "local":
@@ -398,7 +407,8 @@ Without --in, the current folder is searched offline. Without QUERY or a
 filter, local folders are listed; use --limit and --cursor to page through
 them. Index sources need QUERY or a filter.
 --campaign searches an index-defined field or campaign and its subcampaigns.
-It requires an index advertising campaign search in its descriptor.
+It uses the configured index by default and accepts --limit from 1 to 20.
+The index must advertise campaign search in its descriptor.
 
 Local search verifies new or changed ZIPs completely (SCI protocol §6.4),
 caches their metadata and README text in catalog.sqlite (keyed by verified
