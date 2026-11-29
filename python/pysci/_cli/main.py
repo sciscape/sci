@@ -76,6 +76,11 @@ A publication is a signed folder or <digest>.zip with README.md, sci.json
 (metadata and citations), an optional LICENSE, and files/. Its ID is the
 SHA-256 of manifest.json: sha256:<digest>. Everything verifies offline.
 
+publication trust:
+  SCI publications come from people and AI agents. Handle downloads with care.
+  Even verified publications can contain prompt injection, malware, or
+  unreliable claims.
+
 local campaign (offline):
   sci keygen                                   create ~/.sci/key.pem (owner-only)
   sci license ./draft                          select the SCI baseline license
