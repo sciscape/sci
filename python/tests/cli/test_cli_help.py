@@ -20,7 +20,7 @@ DESIGN_COMMANDS = {
     "verify",
     "publish",
     "submit",
-    "crosspost",
+    "auth",
     "vote",
     "keygen",
     "claim",

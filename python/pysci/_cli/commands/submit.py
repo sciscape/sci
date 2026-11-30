@@ -3,20 +3,35 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
 from typing import Any
 
 from pysci.accounts import normalize_account
 from pysci.submission import build_submission_request
 
+from ..clients.alphaxiv import SCISCAPE, SCISCAPE_INDEXES
 from ..context import Context
 from ..errors import CliError, ErrorRecord, Exit, combine_exits
 from ..output import Result
 from ..spec import Command, arg
 from ..storage.inputs import collect_signed_inputs, invalid_exit
-from .common import archive_urls, index_client, looks_like_id, parse_id
+from .common import KEY_ARG_HELP, archive_urls, index_client, looks_like_id, parse_id
+from .crosspost import crosspost
+
+_ALPHAXIV_DESTINATIONS = {"alphaxiv.org", "https://alphaxiv.org", "https://www.alphaxiv.org"}
 
 
 def run(args: argparse.Namespace, ctx: Context) -> Result:
+    destinations = args.to or []
+    alphaxiv = any(value.rstrip("/") in _ALPHAXIV_DESTINATIONS for value in destinations)
+    indexes = [value for value in destinations if value.rstrip("/") not in _ALPHAXIV_DESTINATIONS]
+    if alphaxiv and len(indexes) > 1:
+        raise CliError("crosspost_indexes", "Specify one Sciscape index alongside AlphaXiv")
+    if not alphaxiv and (args.approval or args.published_url or args.key):
+        raise CliError("missing_alphaxiv_destination", "These options require --to alphaxiv.org")
+    if args.approval and args.published_url:
+        raise CliError("conflicting_options", "Use either --approval or --published-url")
+
     archives = archive_urls(args.archive)
     if not archives:
         raise CliError(
@@ -41,13 +56,25 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
                 digests.append(digest)
         else:
             paths.append(ctx.resolve(target))
+    bundle: Path | None = None
+    if alphaxiv:
+        if len(args.targets) != 1 or len(paths) != 1 or not paths[0].is_file():
+            raise CliError(
+                "invalid_crosspost_input", "AlphaXiv submission requires one local SCI ZIP"
+            )
+        bundle = paths[0]
     invalid: list[dict[str, Any]] = []
     if paths:
         inputs, invalid, _ = collect_signed_inputs(paths)
         for item in inputs:
             if item.digest not in digests:
                 digests.append(item.digest)
-    client = index_client(ctx, args.to)
+    index = indexes[-1] if indexes else None
+    if alphaxiv and index is None:
+        index = ctx.config.index or SCISCAPE
+    client = index_client(ctx, index)
+    if alphaxiv and client.origin not in SCISCAPE_INDEXES:
+        raise CliError("crosspost_index", "AlphaXiv submission requires a Sciscape index")
     result = Result("submit")
     result.data = {
         "index": client.origin,
@@ -70,6 +97,11 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
         entry["id"] = "sha256:" + digest
         result.data["submissions"].append(entry)
         _describe(result, entry)
+        if bundle is not None:
+            if outcome["exit_code"] == Exit.OK:
+                exits.append(_crosspost(args, ctx, bundle, digest, client.origin, result, entry))
+            else:
+                entry["alphaxiv"] = {"status": "skipped", "reason": "sciscape_admission_required"}
         if "error" in entry:
             error = entry["error"]
             result.errors.append(
@@ -86,6 +118,33 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
     result.exit_code = combine_exits(exits)
     result.partial = result.exit_code == Exit.INCOMPLETE and Exit.OK in exits
     return result
+
+
+def _crosspost(
+    args: argparse.Namespace,
+    ctx: Context,
+    bundle: Path,
+    digest: str,
+    index: str,
+    result: Result,
+    entry: dict[str, Any],
+) -> Exit:
+    if entry.get("response", {}).get("status") != "accepted":
+        entry["alphaxiv"] = {"status": "skipped", "reason": "sciscape_admission_required"}
+        result.error(
+            ErrorRecord("not_admitted", "AlphaXiv submission requires Sciscape catalog admission")
+        )
+        return Exit.INCOMPLETE
+    try:
+        url, warnings = crosspost(args, ctx, bundle, digest, index)
+    except CliError as exc:
+        entry["alphaxiv"] = {"status": "incomplete", "error": exc.records[0].to_json()}
+        result.errors.extend(exc.records)
+        return exc.exit_code
+    entry["alphaxiv"] = {"status": "linked", "url": url}
+    result.say(f"    AlphaXiv: {url}")
+    result.warnings.extend(warnings)
+    return Exit.OK
 
 
 def _describe(result: Result, entry: dict[str, Any]) -> None:
@@ -111,8 +170,8 @@ def _describe(result: Result, entry: dict[str, Any]) -> None:
 COMMAND = Command(
     name="submit",
     usage_hint=(
-        "submit ID_OR_PATH ... --archive ARCHIVE [--archive ARCHIVE ...] [--to INDEX] "
-        "[--account TYPE ID] [--json]"
+        "submit ID_OR_PATH ... --archive ARCHIVE [--archive ARCHIVE ...] [--to DESTINATION] "
+        "[--to alphaxiv.org] [--account TYPE ID] [--approval FILE | --published-url URL] [--json]"
     ),
     summary="Register hosted publications with an indexer.",
     description="""
@@ -120,7 +179,13 @@ Sends one publication submission (SCI protocol §8.1.4) per ID to the index's
 submit_url, naming the archive descriptors that host it. Accepts full IDs
 or local signed inputs (a ZIP, a signed directory, or a folder of *.zip
 bundles; each is verified first and invalid candidates are not sent). Files
-must already be hosted (see `sci publish`); submission uploads nothing.
+must already be hosted (see `sci publish`).
+
+Add --to alphaxiv.org to send the PDF for one local SCI ZIP after Sciscape
+admits it. If no index is specified, use the configured index or Sciscape.
+Run `sci auth alphaxiv`, install sci-protocol[alphaxiv], and supply --approval
+for a new upload. For a review that finishes later, repeat the submit with
+--published-url and the public AlphaXiv URL.
 
 --archive accepts a descriptor URL or the same GitHub/Hugging Face repository
 address used by publish --to. Repository addresses expand to the descriptor
@@ -146,7 +211,21 @@ unchanged bundle for catalog admission.
             action="append",
             help="descriptor URL or GitHub/Hugging Face repository address (repeatable)",
         ),
-        arg("--to", metavar="INDEX", help="index origin (default: configured index)"),
+        arg(
+            "--to",
+            metavar="DESTINATION",
+            action="append",
+            help="index origin (default: configured index); add alphaxiv.org to cross-post",
+        ),
+        arg(
+            "--approval", metavar="FILE", help="author approval and AI disclosure JSON for AlphaXiv"
+        ),
+        arg(
+            "--published-url",
+            metavar="URL",
+            help="register a published AlphaXiv URL with a saved receipt",
+        ),
+        arg("--key", metavar="PATH", help=KEY_ARG_HELP + " for the AlphaXiv link"),
         arg(
             "--account",
             nargs=2,
@@ -155,9 +234,10 @@ unchanged bundle for catalog admission.
         ),
     ),
     outputs="One result per ID (registered, refused, failed, or outcome_unknown) with the "
-    "service response.",
-    files="None.",
-    network="Index descriptor GET, then one paced POST per publication (at most one per second).",
+    "service response and optional AlphaXiv result.",
+    files="With AlphaXiv, saves the PDF hash and submission receipt under <state>/alphaxiv/.",
+    network="Index descriptor GET and paced submission POSTs. With AlphaXiv, uploads the PDF "
+    "to AlphaXiv and registers the public link with Sciscape.",
     exit_codes={
         3: "a local input failed verification, or the index rejected the content",
         4: "the index has no submit_url or rejected an unsupported schema",
@@ -166,6 +246,8 @@ unchanged bundle for catalog admission.
     },
     examples=(
         "sci submit ./campaign --to https://sciscape.io --archive https://github.com/lab/research",
+        "sci submit paper.zip --archive https://github.com/lab/research --to https://sciscape.io "
+        "--to alphaxiv.org --approval approved.json",
     ),
     run=run,
     timeout=True,

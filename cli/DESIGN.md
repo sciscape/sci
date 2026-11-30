@@ -14,8 +14,8 @@ Draft, 2026-11-07. Commands implement the [SCI protocol](../protocol/README.md) 
 | `sci sign DIR [--output DIR]` | Sign a draft and optionally save its ZIP in a campaign folder. |
 | `sci verify PATH` | Verify a signed directory or ZIP. |
 | `sci publish PATH --to DESTINATION` | Store signed bundles in local folders or external archives. |
-| `sci submit ID_OR_PATH --archive ARCHIVE [--to INDEX]` | Register hosted publications with an indexer. |
-| `sci crosspost BUNDLE.zip` | Render an admitted Sciscape paper locally and submit it to AlphaXiv. |
+| `sci submit ID_OR_PATH --archive ARCHIVE [--to INDEX]` | Register hosted publications with an indexer. Add `--to alphaxiv.org` to cross-post. |
+| `sci auth alphaxiv` | Save an API key for AlphaXiv submissions. |
 | `sci keygen [--key PATH]` | Create a signing key pair. |
 | `sci claim TYPE ACCOUNT --output DIR` | Create a signed account claim. |
 | `sci timestamp PATH [--tsa URL \| --submit]` | Obtain or submit timestamp proofs. |
@@ -197,6 +197,10 @@ sci submit ./campaign --to https://sciscape.io \
 ```
 
 ## Identity and timestamp proofs
+
+With an additional `--to alphaxiv.org`, `submit` cross-posts one local SCI ZIP after
+Sciscape admits it. The CLI reports each destination outcome and retains the PDF
+hash for late-review retries.
 
 ### `sci keygen [--key PATH]`
 

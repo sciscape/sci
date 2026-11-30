@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from ..spec import Command
 from . import (
+    auth,
     check,
     claim,
-    crosspost,
     folders,
     index,
     keygen,
@@ -34,7 +34,7 @@ COMMANDS: tuple[Command, ...] = (
     verify.COMMAND,
     publish.COMMAND,
     submit.COMMAND,
-    crosspost.COMMAND,
+    auth.COMMAND,
     vote.COMMAND,
     keygen.COMMAND,
     claim.COMMAND,

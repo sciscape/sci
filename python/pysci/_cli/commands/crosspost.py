@@ -15,14 +15,13 @@ from pysci.keys import public_key_of
 from pysci.zipformat import BASELINE_ZIP_LIMIT
 
 from ..clients import alphaxiv
+from ..clients.credentials import alphaxiv_token
 from ..clients.http import NetworkError
 from ..clients.paper import render_pdf
 from ..context import Context
 from ..errors import CliError, Exit
-from ..output import Result
-from ..spec import Command, arg
 from ..storage.files import atomic_write_bytes
-from .common import KEY_ARG_HELP, signing_key
+from .common import signing_key
 
 _STAGES = ("idea", "literature", "experiments", "analysis", "writing")
 
@@ -68,9 +67,11 @@ def _approval(path: Path) -> dict[str, Any]:
         ) from None
 
 
-def run(args: argparse.Namespace, ctx: Context) -> Result:
+def crosspost(
+    args: argparse.Namespace, ctx: Context, bundle: Path, digest: str, index: str
+) -> tuple[str, list[str]]:
     try:
-        with ctx.resolve(args.bundle).open("rb") as source:
+        with bundle.open("rb") as source:
             zipped = source.read(BASELINE_ZIP_LIMIT + 1)
     except OSError as exc:
         raise CliError("bundle_unreadable", f"Could not read SCI ZIP: {exc.strerror}") from None
@@ -78,11 +79,10 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
         raise CliError(
             "bundle_size", "Cross-posting requires a baseline-sized SCI ZIP", Exit.INVALID
         )
-    verified = verify_zip(zipped)
+    verified = verify_zip(zipped, expected_id=digest)
     if not verified.ok or verified.manifest is None:
         raise CliError("invalid_bundle", "Expected a verified SCI ZIP", Exit.INVALID)
     manifest = verified.manifest
-    digest = manifest.digest
     _, private_key, warnings = signing_key(ctx, args)
     if public_key_of(private_key).x != manifest.public_key.x:
         raise CliError("key_mismatch", "Use the SCI key that signed this publication", Exit.REFUSED)
@@ -112,26 +112,7 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
         if args.published_url or not args.approval:
             raise CliError("missing_approval", "A new cross-post requires --approval FILE")
         approved = _approval(ctx.resolve(args.approval))
-        token = ctx.env.get("ALPHAXIV_API_KEY", "").strip()
-        if not re.fullmatch(r"[!-~]+", token):
-            raise CliError(
-                "alphaxiv_key_missing", "Set ALPHAXIV_API_KEY from AlphaXiv Settings → MCP/API"
-            )
-        response = ctx.http.get(
-            f"{args.index}/api/catalog/publications?select=id&id=eq.{digest}&limit=1",
-            deadline=ctx.deadline(None),
-            max_bytes=4096,
-        )
-        if response.status != 200:
-            raise CliError(
-                "catalog_unavailable", "Could not check Sciscape admission", Exit.INCOMPLETE
-            )
-        if response.json("Sciscape catalog") != [{"id": digest}]:
-            raise CliError(
-                "not_admitted",
-                "Submit this publication to the Sciscape catalog first",
-                Exit.REFUSED,
-            )
+        token = alphaxiv_token(ctx.env, ctx.home)
         pdf = render_pdf(zipped, verified, approved["authors"])
         if len(pdf) > 50 * 1024 * 1024:
             raise CliError("pdf_too_large", "The rendered PDF exceeds 50 MiB", Exit.INVALID)
@@ -174,60 +155,7 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
     state = json.dumps({"pdf_sha256": pdf_hash, "paper_id": paper}).encode()
     if not args.published_url:
         atomic_write_bytes(receipt, state, mode=0o600)
-    alphaxiv.register(ctx, digest, paper, pdf_hash, manifest.public_key.x, private_key, args.index)
+    alphaxiv.register(ctx, digest, paper, pdf_hash, manifest.public_key.x, private_key, index)
     if args.published_url:
         atomic_write_bytes(receipt, state, mode=0o600)
-    url = f"https://www.alphaxiv.org/abs/{paper}"
-    result = Result("crosspost", data={"id": digest, "alphaxiv_url": url})
-    for warning in warnings:
-        result.warn(warning)
-    result.say(url)
-    return result
-
-
-COMMAND = Command(
-    name="crosspost",
-    usage_hint=(
-        "crosspost BUNDLE.zip [--approval FILE | --published-url URL] [--key PATH] [--index URL]"
-    ),
-    summary="Cross-post a Sciscape publication to the AlphaXiv AI Track.",
-    description="""Render a verified SCI ZIP locally and submit it to AlphaXiv with
-ALPHAXIV_API_KEY. Install sci-protocol[alphaxiv] for the local renderer. The
-publication must be in Sciscape and you must hold its signing key. Sciscape
-checks the signed association and the public PDF hash before showing a link.
-Use --published-url if AlphaXiv finishes review after the command returns.
-""",
-    args=(
-        arg(
-            "bundle", metavar="BUNDLE.zip", help="verified ZIP for an admitted Sciscape publication"
-        ),
-        arg(
-            "--approval",
-            metavar="FILE",
-            help="author approval and AI disclosure JSON for a new cross-post",
-        ),
-        arg(
-            "--published-url",
-            metavar="URL",
-            help="public AlphaXiv URL to register with a saved receipt",
-        ),
-        arg("--key", metavar="PATH", help=KEY_ARG_HELP),
-        arg(
-            "--index",
-            metavar="URL",
-            choices=alphaxiv.SCISCAPE_INDEXES,
-            default=alphaxiv.SCISCAPE,
-            help="Sciscape production or test index",
-        ),
-    ),
-    outputs="SCI ID and verified AlphaXiv URL.",
-    files="Saves the PDF hash and publication receipt under <state>/alphaxiv/.",
-    network="Sciscape catalog and link registration. AlphaXiv MCP and PDF upload.",
-    exit_codes={
-        3: "invalid bundle",
-        5: "upload, review or link registration incomplete",
-        6: "policy refusal",
-    },
-    examples=("sci crosspost publication.zip --approval approved.json",),
-    run=run,
-)
+    return f"https://www.alphaxiv.org/abs/{paper}", warnings

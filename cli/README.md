@@ -334,21 +334,24 @@ omit `--in`.
 
 ## Cross-post to AlphaXiv
 
-Install the optional renderer with `uv tool install 'sci-protocol[alphaxiv]'`
-and set `ALPHAXIV_API_KEY` from AlphaXiv Settings → MCP/API. Use the signed
-ZIP after Sciscape admits the publication.
+Install the optional renderer with `uv tool install 'sci-protocol[alphaxiv]'`.
+Create an API key in AlphaXiv Settings → MCP/API, then save it locally with
+`sci auth alphaxiv`. For headless jobs, use `ALPHAXIV_API_KEY` or pipe the key to
+`sci auth alphaxiv --key-stdin`.
 
 ```sh
-sci crosspost publication.zip --approval approved.json
+sci submit publication.zip --archive https://github.com/lab/research \
+  --to https://sciscape.io --to alphaxiv.org --approval approved.json
 ```
 
-The approval JSON has `attested: true`, an `authors` array, and AlphaXiv's
-[`ai_disclosure` object](https://www.alphaxiv.org/docs/mcp#publish_paper).
+When AlphaXiv is the only explicit destination, SCI uses your configured index
+or defaults to Sciscape. The approval JSON has `attested: true`, an `authors`
+array, and AlphaXiv's [`ai_disclosure` object](https://www.alphaxiv.org/docs/mcp#publish_paper).
 Confirm that all coauthors agree and that the byline and disclosure are accurate.
-The CLI verifies the ZIP, renders it locally, and submits under your AlphaXiv
-account. Sciscape uses the publication's signing key to authenticate the link
-and checks the remote file against the PDF hash in the signed request.
 
-When review finishes later, copy the public URL from AlphaXiv and
-run `sci crosspost publication.zip --published-url URL` to register it with the
-saved receipt. Preserve receipts under `$SCI_HOME/alphaxiv/` for recovery.
+After Sciscape accepts the paper, the CLI renders the verified ZIP locally and
+uploads it to your AlphaXiv account. Sciscape checks the signed link request
+against the public PDF. If review finishes later, repeat the submit with
+`--published-url URL` in place of `--approval`. Keep the saved receipt under
+`$SCI_HOME/alphaxiv/`. An AlphaXiv failure is reported separately from Sciscape
+admission.

@@ -4,6 +4,8 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
+import stat
 from dataclasses import dataclass, field
 from email.parser import BytesParser
 from email.policy import default
@@ -23,6 +25,7 @@ URL = f"https://www.alphaxiv.org/abs/{PAPER}"
 class Provider:
     digest: str
     review: str
+    admission: str = "accepted"
     calls: list[str] = field(default_factory=list)
     pdf: bytes = b""
 
@@ -59,9 +62,22 @@ class Provider:
             assert body.startswith(b"%PDF-")
             self.pdf = body
             return self.reply({"pdfId": "8d0e4b6a-2c1f-4a9e-b7d3-5f6a1c2e9b40"})
-        if "/api/catalog/publications?" in request.url:
-            self.calls.append("catalog")
-            return self.reply([{"id": self.digest}])
+        if request.url == "https://sciscape.io/.well-known/sci/index.json":
+            self.calls.append("index")
+            return self.reply(
+                {
+                    "schema": "sci-index/0.1",
+                    "publication_lookup_url": "https://sciscape.io/api/publications/{id}/sources",
+                    "timestamp_lookup_url": "https://sciscape.io/api/publications/{id}/timestamps",
+                    "revocation_lookup_url": "https://sciscape.io/api/keys/{x}/revocation/{file}",
+                    "submit_url": "https://sciscape.io/api/submit/publication",
+                }
+            )
+        if request.url == "https://sciscape.io/api/submit/publication":
+            self.calls.append("sciscape_submit")
+            assert not request.unredirected
+            assert json.loads(body)["id"] == self.digest
+            return self.reply({"id": self.digest, "status": self.admission})
         assert request.url == "https://sciscape.io/api/submit/alphaxiv"
         assert not request.unredirected
         content_type = request.headers["Content-Type"]
@@ -86,7 +102,7 @@ class Provider:
         )
 
 
-@pytest.mark.parametrize("review", ["published", "in_review", "rejected"])
+@pytest.mark.parametrize("review", ["published", "in_review", "rejected", "not_admitted"])
 def test_crosspost_renders_submits_and_registers(
     cli: Cli, review: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -116,34 +132,62 @@ def test_crosspost_renders_submits_and_registers(
             }
         )
     )
-    cli.env["ALPHAXIV_API_KEY"] = "test-key"
+    cli.stdin = "test-key\n"
+    auth = cli("auth", "alphaxiv", "--key-stdin", "--json")
+    assert auth.code == 0, auth.stderr
+    assert "test-key" not in (auth.stdout + auth.stderr)
+    token_path = cli.home / "alphaxiv" / "api-key"
+    assert token_path.read_text() == "test-key\n"
+    if os.name == "posix":
+        assert stat.S_IMODE(token_path.stat().st_mode) == 0o600
+
     provider = Provider(digest, review)
     cli.transport = provider
+    archive = "https://archive.example/.well-known/sci/archive.json"
+    submit = ("submit", bundle, "--archive", archive, "--to", "alphaxiv.org")
+    approval_args = ("--approval", str(approval))
+    index_calls = ["index", "sciscape_submit"]
+    alpha_calls = ["get_upload_instructions", "upload", "publish_paper"]
 
-    result = cli("crosspost", bundle, "--approval", str(approval), "--json")
-    assert result.code == {"published": 0, "in_review": 5, "rejected": 6}[review], result.json
+    if review == "not_admitted":
+        provider.admission = "locations_recorded"
+        result = cli(*submit, *approval_args, "--json")
+        assert result.code == 5
+        assert result.result["submissions"][0]["alphaxiv"]["status"] == "skipped"
+        assert provider.calls == index_calls
+        provider.calls.clear()
+        result = cli(
+            "submit", bundle, "--archive", archive, "--to", "https://sciscape.io", "--json"
+        )
+        assert result.code == 0
+        assert "alphaxiv" not in result.result["submissions"][0]
+        assert provider.calls == index_calls
+        return
+
+    result = cli(*submit, "--to", "https://sciscape.io", *approval_args, "--json")
+    assert result.code == {"published": 0, "in_review": 5, "rejected": 5}[review], result.json
+    if review != "published":
+        assert result.result["submissions"][0]["status"] == "registered"
+        assert result.json["status"] == "partial"
     if review == "rejected":
         assert not (cli.home / "alphaxiv" / f"{digest}.json").exists()
         provider.calls.clear()
         provider.review = "published"
-        result = cli("crosspost", bundle, "--approval", str(approval), "--json")
+        result = cli(*submit, *approval_args, "--json")
     if review == "in_review":
-        assert provider.calls == ["catalog", "get_upload_instructions", "upload", "publish_paper"]
-        wrong = cli("crosspost", bundle, "--published-url", URL.replace("fixture", "other"))
-        assert wrong.code == 3
-        result = cli(
-            "crosspost", bundle, "--published-url", URL.replace("/abs/", "/pdf/") + ".pdf", "--json"
-        )
+        assert provider.calls == index_calls + alpha_calls
+        wrong = cli(*submit, "--published-url", URL.replace("fixture", "other"))
+        assert wrong.code == 5
+        result = cli(*submit, "--published-url", URL.replace("/abs/", "/pdf/") + ".pdf", "--json")
     assert result.code == 0, result.json
-    assert result.result["alphaxiv_url"] == URL
-    cli.env.pop("ALPHAXIV_API_KEY")
-    assert cli("crosspost", bundle).code == 0
-    assert provider.calls == [
-        "catalog",
-        "get_upload_instructions",
-        "upload",
-        "publish_paper",
-        *(["wrong_version"] if review == "in_review" else []),
-        "register",
-        "register",
-    ]
+    assert result.result["submissions"][0]["alphaxiv"] == {"status": "linked", "url": URL}
+    token_path.unlink()
+    assert cli(*submit).code == 0
+    assert provider.calls == (
+        index_calls
+        + alpha_calls
+        + ([*index_calls, "wrong_version", *index_calls] if review == "in_review" else [])
+        + ["register"]
+        + index_calls
+        + ["register"]
+    )
