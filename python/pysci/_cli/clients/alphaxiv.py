@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from ..context import Context
 
 SCISCAPE = "https://sciscape.io"
+SCISCAPE_INDEXES = (SCISCAPE, "https://test.sciscape.io")
 API = "https://api.alphaxiv.org"
 PAPER_ID = re.compile(r"[0-9]{4}\.[A-Za-z0-9][A-Za-z0-9._-]{0,149}")
 VERSION = re.compile(r"v[1-9][0-9]{0,5}$")
@@ -166,6 +167,7 @@ def register(
     pdf_hash: str,
     key_x: str,
     signing_key: Ed25519PrivateKey,
+    index: str,
 ) -> None:
     data = json.dumps(
         {
@@ -185,7 +187,7 @@ def register(
     )
     response = ctx.http.request(
         "POST",
-        f"{SCISCAPE}/api/submit/alphaxiv",
+        f"{index}/api/submit/alphaxiv",
         body=body,
         headers={"Content-Type": content_type},
         deadline=ctx.deadline(None),

@@ -114,7 +114,7 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
                 "alphaxiv_key_missing", "Set ALPHAXIV_API_KEY from AlphaXiv Settings → MCP/API"
             )
         response = ctx.http.get(
-            f"{alphaxiv.SCISCAPE}/api/catalog/publications?select=id&id=eq.{digest}&limit=1",
+            f"{args.index}/api/catalog/publications?select=id&id=eq.{digest}&limit=1",
             deadline=ctx.deadline(None),
             max_bytes=4096,
         )
@@ -158,7 +158,7 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
     state = json.dumps({"pdf_sha256": pdf_hash, "paper_id": paper}).encode()
     if not args.published_url:
         atomic_write_bytes(receipt, state, mode=0o600)
-    alphaxiv.register(ctx, digest, paper, pdf_hash, manifest.public_key.x, private_key)
+    alphaxiv.register(ctx, digest, paper, pdf_hash, manifest.public_key.x, private_key, args.index)
     if args.published_url:
         atomic_write_bytes(receipt, state, mode=0o600)
     url = f"https://www.alphaxiv.org/abs/{paper}"
@@ -171,7 +171,9 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
 
 COMMAND = Command(
     name="crosspost",
-    usage_hint="crosspost BUNDLE.zip [--approval FILE | --published-url URL] [--key PATH]",
+    usage_hint=(
+        "crosspost BUNDLE.zip [--approval FILE | --published-url URL] [--key PATH] [--index URL]"
+    ),
     summary="Cross-post a Sciscape publication to the AlphaXiv AI Track.",
     description="""Render a verified SCI ZIP locally and submit it to AlphaXiv with
 ALPHAXIV_API_KEY. Install sci-protocol[alphaxiv] for the local renderer. The
@@ -194,6 +196,13 @@ Use --published-url if AlphaXiv finishes review after the command returns.
             help="public AlphaXiv URL to register with a saved receipt",
         ),
         arg("--key", metavar="PATH", help=KEY_ARG_HELP),
+        arg(
+            "--index",
+            metavar="URL",
+            choices=alphaxiv.SCISCAPE_INDEXES,
+            default=alphaxiv.SCISCAPE,
+            help="Sciscape production or test index",
+        ),
     ),
     outputs="SCI ID and verified AlphaXiv URL.",
     files="Saves the PDF hash and publication receipt under <state>/alphaxiv/.",

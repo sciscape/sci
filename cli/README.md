@@ -335,8 +335,8 @@ omit `--in`.
 ## Cross-post to AlphaXiv
 
 Install the optional renderer with `uv tool install 'sci-protocol[alphaxiv]'`
-and set `ALPHAXIV_API_KEY` from AlphaXiv Settings → MCP/API. Once Sciscape
-admits your publication, run:
+and set `ALPHAXIV_API_KEY` from AlphaXiv Settings → MCP/API. Use the signed
+ZIP after Sciscape admits the publication.
 
 ```sh
 sci crosspost publication.zip --approval approved.json
