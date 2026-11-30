@@ -93,21 +93,17 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
                 raise ValueError
         except (KeyError, ValueError):
             raise CliError("receipt_invalid", "The cross-post receipt is invalid") from None
-        paper = saved.get("paper_id")
+        stored_paper = saved.get("paper_id")
         if args.published_url:
-            pending_paper = alphaxiv.version_id(args.published_url)
-            if paper and pending_paper != paper:
-                raise CliError(
-                    "link_conflict", "The receipt already names a different AlphaXiv version"
-                )
-            paper = pending_paper
-        if not paper:
+            paper = alphaxiv.version_id(args.published_url, new_paper=True)
+        elif isinstance(stored_paper, str):
+            paper = alphaxiv.version_id(f"https://www.alphaxiv.org/abs/{stored_paper}")
+        else:
             raise CliError(
                 "alphaxiv_pending",
-                "Check the AlphaXiv Publish dashboard and rerun with --published-url VERSION_URL",
+                "Check the AlphaXiv Publish dashboard and rerun with --published-url URL",
                 Exit.INCOMPLETE,
             )
-        paper = alphaxiv.version_id(f"https://www.alphaxiv.org/abs/{paper}")
     else:
         if args.published_url or not args.approval:
             raise CliError("missing_approval", "A new cross-post requires --approval FILE")
@@ -159,10 +155,12 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
                 Exit.INCOMPLETE,
             )
         paper = alphaxiv.version_id(url, new_paper=True)
-    atomic_write_bytes(
-        receipt, json.dumps({"pdf_sha256": pdf_hash, "paper_id": paper}).encode(), mode=0o600
-    )
+    state = json.dumps({"pdf_sha256": pdf_hash, "paper_id": paper}).encode()
+    if not args.published_url:
+        atomic_write_bytes(receipt, state, mode=0o600)
     alphaxiv.register(ctx, digest, paper, pdf_hash, manifest.public_key.x, private_key)
+    if args.published_url:
+        atomic_write_bytes(receipt, state, mode=0o600)
     url = f"https://www.alphaxiv.org/abs/{paper}"
     result = Result("crosspost", data={"id": digest, "alphaxiv_url": url})
     for warning in warnings:
@@ -193,7 +191,7 @@ Use --published-url if AlphaXiv finishes review after the command returns.
         arg(
             "--published-url",
             metavar="URL",
-            help="versioned AlphaXiv URL to register with a saved receipt",
+            help="public AlphaXiv URL to register with a saved receipt",
         ),
         arg("--key", metavar="PATH", help=KEY_ARG_HELP),
     ),

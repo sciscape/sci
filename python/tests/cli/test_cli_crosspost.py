@@ -71,10 +71,12 @@ class Provider:
         record, sig = (part.get_payload(decode=True) for part in mail.iter_parts())
         assert isinstance(record, bytes) and isinstance(sig, bytes)
         claim = json.loads(record)
-        assert claim["paper_id"] == PAPER
         assert claim["publication_id"] == self.digest
         assert claim["pdf_sha256"] == hashlib.sha256(self.pdf).hexdigest()
         PublicKey.from_x(claim["key_x"]).to_cryptography().verify(sig, record)
+        if claim["paper_id"] != PAPER:
+            self.calls.append("wrong_version")
+            return RawResponse(422, {}, io.BytesIO())
         self.calls.append("register")
         return self.reply({"id": self.digest, "url": URL})
 
@@ -119,7 +121,9 @@ def test_crosspost_renders_submits_and_registers(
     assert result.code == (0 if review == "published" else 5), result.json
     if review == "in_review":
         assert provider.calls == ["catalog", "get_upload_instructions", "upload", "publish_paper"]
-        result = cli("crosspost", bundle, "--published-url", URL, "--json")
+        wrong = cli("crosspost", bundle, "--published-url", URL.replace("fixture", "other"))
+        assert wrong.code == 5
+        result = cli("crosspost", bundle, "--published-url", URL.removesuffix("v1"), "--json")
     assert result.code == 0, result.json
     assert result.result["alphaxiv_url"] == URL
     cli.env.pop("ALPHAXIV_API_KEY")
@@ -129,6 +133,7 @@ def test_crosspost_renders_submits_and_registers(
         "get_upload_instructions",
         "upload",
         "publish_paper",
+        *(["wrong_version"] if review == "in_review" else []),
         "register",
         "register",
     ]

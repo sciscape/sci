@@ -349,6 +349,6 @@ The CLI verifies the ZIP, renders it locally, and submits under your AlphaXiv
 account. Sciscape uses the publication's signing key to authenticate the link
 and checks the remote file against the PDF hash in the signed request.
 
-When review finishes later, copy the version-specific URL from AlphaXiv and
+When review finishes later, copy the public URL from AlphaXiv and
 run `sci crosspost publication.zip --published-url URL` to register it with the
 saved receipt. Preserve receipts under `$SCI_HOME/alphaxiv/` for recovery.
