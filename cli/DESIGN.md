@@ -15,6 +15,7 @@ Draft, 2026-11-07. Commands implement the [SCI protocol](../protocol/README.md) 
 | `sci verify PATH` | Verify a signed directory or ZIP. |
 | `sci publish PATH --to DESTINATION` | Store signed bundles in local folders or external archives. |
 | `sci submit ID_OR_PATH --archive ARCHIVE [--to INDEX]` | Register hosted publications with an indexer. |
+| `sci crosspost BUNDLE.zip` | Render an admitted Sciscape paper locally and submit it to AlphaXiv. |
 | `sci keygen [--key PATH]` | Create a signing key pair. |
 | `sci claim TYPE ACCOUNT --output DIR` | Create a signed account claim. |
 | `sci timestamp PATH [--tsa URL \| --submit]` | Obtain or submit timestamp proofs. |

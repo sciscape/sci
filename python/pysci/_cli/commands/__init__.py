@@ -6,6 +6,7 @@ from ..spec import Command
 from . import (
     check,
     claim,
+    crosspost,
     folders,
     index,
     keygen,
@@ -33,6 +34,7 @@ COMMANDS: tuple[Command, ...] = (
     verify.COMMAND,
     publish.COMMAND,
     submit.COMMAND,
+    crosspost.COMMAND,
     vote.COMMAND,
     keygen.COMMAND,
     claim.COMMAND,

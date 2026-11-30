@@ -20,6 +20,9 @@ dependencies = [
     "markdown-it-py>=3,<5",
 ]
 
+[project.optional-dependencies]
+alphaxiv = ["quickjs-ng==0.18.0.2"]
+
 [project.scripts]
 sci = "pysci._cli.main:main"
 
@@ -45,7 +48,7 @@ path = "python/pysci/__init__.py"
 packages = ["python/pysci"]
 
 [tool.hatch.build.targets.sdist]
-include = ["python", "cli", "protocol", "README.md", "CONTRIBUTING.md", "LICENSE", "pyproject.toml", "uv.lock"]
+include = ["python", "cli", "protocol", "tools", "README.md", "CONTRIBUTING.md", "LICENSE", "pyproject.toml", "uv.lock"]
 
 [tool.ruff]
 line-length = 100

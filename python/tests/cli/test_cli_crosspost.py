@@ -1,0 +1,134 @@
+from __future__ import annotations
+
+import hashlib
+import importlib.util
+import io
+import json
+from dataclasses import dataclass, field
+from email.parser import BytesParser
+from email.policy import default
+from typing import Any
+
+import pytest
+from clitestkit import Cli, cli, write_draft  # noqa: F401 - cli is a fixture
+
+from pysci._cli.clients.http import HttpRequest, RawResponse
+from pysci.keys import PublicKey
+
+PAPER = "2611.sci-fixturev1"
+URL = f"https://www.alphaxiv.org/abs/{PAPER}"
+
+
+@dataclass
+class Provider:
+    digest: str
+    review: str
+    calls: list[str] = field(default_factory=list)
+    pdf: bytes = b""
+
+    def send(self, request: HttpRequest, timeout: float) -> RawResponse:
+        body = request.body_bytes()
+        if request.url.endswith("/mcp/v1"):
+            assert request.unredirected["Authorization"] == "Bearer test-key"
+            call = json.loads(body)["params"]
+            self.calls.append(call["name"])
+            if call["name"] == "get_upload_instructions":
+                recipe = "curl -X POST https://api.alphaxiv.org/upload --data-binary @file.pdf"
+                event = {
+                    "id": 1,
+                    "result": {"content": [{"type": "text", "text": recipe}]},
+                }
+                return RawResponse(
+                    200,
+                    {"content-type": "text/event-stream"},
+                    io.BytesIO(f"data: {json.dumps(event)}\n\n".encode()),
+                )
+            assert call["name"] == "publish_paper"
+            assert call["arguments"]["url_slug"] == "sci-" + self.digest
+            assert call["arguments"]["authors"] == []
+            return self.reply(
+                {
+                    "result": {
+                        "structuredContent": {"status": self.review, "url": URL.removesuffix("v1")}
+                    }
+                }
+            )
+        if request.url == "https://api.alphaxiv.org/upload":
+            self.calls.append("upload")
+            assert request.unredirected["Authorization"] == "Bearer test-key"
+            assert body.startswith(b"%PDF-")
+            self.pdf = body
+            return self.reply({"pdfId": "8d0e4b6a-2c1f-4a9e-b7d3-5f6a1c2e9b40"})
+        if "/api/catalog/publications?" in request.url:
+            self.calls.append("catalog")
+            return self.reply([{"id": self.digest}])
+        assert request.url == "https://sciscape.io/api/submit/alphaxiv"
+        assert not request.unredirected
+        content_type = request.headers["Content-Type"]
+        mail = BytesParser(policy=default).parsebytes(
+            f"Content-Type: {content_type}\r\n\r\n".encode() + body
+        )
+        record, sig = (part.get_payload(decode=True) for part in mail.iter_parts())
+        assert isinstance(record, bytes) and isinstance(sig, bytes)
+        claim = json.loads(record)
+        assert claim["paper_id"] == PAPER
+        assert claim["publication_id"] == self.digest
+        assert claim["pdf_sha256"] == hashlib.sha256(self.pdf).hexdigest()
+        PublicKey.from_x(claim["key_x"]).to_cryptography().verify(sig, record)
+        self.calls.append("register")
+        return self.reply({"id": self.digest, "url": URL})
+
+    def reply(self, value: Any) -> RawResponse:
+        return RawResponse(
+            200, {"content-type": "application/json"}, io.BytesIO(json.dumps(value).encode())
+        )
+
+
+@pytest.mark.parametrize("review", ["published", "in_review"])
+def test_crosspost_renders_submits_and_registers(
+    cli: Cli, review: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if importlib.util.find_spec("quickjs") is None:
+        monkeypatch.setattr("pysci._cli.commands.crosspost.render_pdf", lambda *_: b"%PDF-test")
+    assert cli("keygen").code == 0
+    draft = write_draft(cli.cwd / "draft")
+    local = cli("sign", str(draft), "--no-timestamp", "--output", "campaign", "--json")
+    assert local.code == 0, local.stderr
+    digest = local.result["publication_id"].removeprefix("sha256:")
+    bundle = str(cli.cwd / "campaign" / f"{digest}.zip")
+    approval = cli.cwd / "approved.json"
+    approval.write_text(
+        json.dumps(
+            {
+                "attested": True,
+                "authors": [],
+                "ai_disclosure": {
+                    "stages": dict.fromkeys(
+                        ("idea", "literature", "experiments", "analysis", "writing"), "ai"
+                    ),
+                    "tools": [{"model": "Mock", "harness": None, "contribution": "Test workflow"}],
+                },
+            }
+        )
+    )
+    cli.env["ALPHAXIV_API_KEY"] = "test-key"
+    provider = Provider(digest, review)
+    cli.transport = provider
+
+    result = cli("crosspost", bundle, "--approval", str(approval), "--json")
+    assert result.code == (0 if review == "published" else 5), result.json
+    if review == "in_review":
+        assert provider.calls == ["catalog", "get_upload_instructions", "upload", "publish_paper"]
+        result = cli("crosspost", bundle, "--published-url", URL, "--json")
+    assert result.code == 0, result.json
+    assert result.result["alphaxiv_url"] == URL
+    cli.env.pop("ALPHAXIV_API_KEY")
+    assert cli("crosspost", bundle).code == 0
+    assert provider.calls == [
+        "catalog",
+        "get_upload_instructions",
+        "upload",
+        "publish_paper",
+        "register",
+        "register",
+    ]

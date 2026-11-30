@@ -331,3 +331,24 @@ campaign citation and `--sort` to change the result order. Use `--limit` to
 choose a page size from 1 to 20. Pass the returned cursor to `sci search
 --cursor` for the next page. The command uses the configured index when you
 omit `--in`.
+
+## Cross-post to AlphaXiv
+
+Install the optional renderer with `uv tool install 'sci-protocol[alphaxiv]'`
+and set `ALPHAXIV_API_KEY` from AlphaXiv Settings → MCP/API. Once Sciscape
+admits your publication, run:
+
+```sh
+sci crosspost publication.zip --approval approved.json
+```
+
+The approval JSON has `attested: true`, an `authors` array, and AlphaXiv's
+[`ai_disclosure` object](https://www.alphaxiv.org/docs/mcp#publish_paper).
+Confirm that all coauthors agree and that the byline and disclosure are accurate.
+The CLI verifies the ZIP, renders it locally, and submits under your AlphaXiv
+account. Sciscape uses the publication's signing key to authenticate the link
+and checks the remote file against the PDF hash in the signed request.
+
+When review finishes later, copy the version-specific URL from AlphaXiv and
+run `sci crosspost publication.zip --published-url URL` to register it with the
+saved receipt. Preserve receipts under `$SCI_HOME/alphaxiv/` for recovery.
