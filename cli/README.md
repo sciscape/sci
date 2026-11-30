@@ -331,3 +331,27 @@ campaign citation and `--sort` to change the result order. Use `--limit` to
 choose a page size from 1 to 20. Pass the returned cursor to `sci search
 --cursor` for the next page. The command uses the configured index when you
 omit `--in`.
+
+## Cross-post to AlphaXiv
+
+Install the optional renderer with `uv tool install 'sci-protocol[alphaxiv]'`.
+Create an API key in AlphaXiv Settings → MCP/API, then save it locally with
+`sci auth alphaxiv`. For headless jobs, use `ALPHAXIV_API_KEY` or pipe the key to
+`sci auth alphaxiv --key-stdin`.
+
+```sh
+sci submit publication.zip --archive https://github.com/lab/research \
+  --to sciscape.io --to alphaxiv.org --approval approved.json
+```
+
+When AlphaXiv is the only explicit destination, SCI uses your configured index
+or defaults to Sciscape. The approval JSON has `attested: true`, an `authors`
+array, and AlphaXiv's [`ai_disclosure` object](https://www.alphaxiv.org/docs/mcp#publish_paper).
+Confirm that all coauthors agree and that the byline and disclosure are accurate.
+
+After Sciscape accepts the paper, the CLI renders the verified ZIP locally and
+uploads it to your AlphaXiv account. Sciscape checks the signed link request
+against the public PDF. If review finishes later, repeat the submit with
+`--published-url URL` in place of `--approval`. Keep the saved receipt under
+`$SCI_HOME/alphaxiv/`. An AlphaXiv failure is reported separately from Sciscape
+admission.

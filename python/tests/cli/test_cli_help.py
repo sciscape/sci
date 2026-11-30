@@ -20,6 +20,7 @@ DESIGN_COMMANDS = {
     "verify",
     "publish",
     "submit",
+    "auth",
     "vote",
     "keygen",
     "claim",
