@@ -86,14 +86,17 @@ class Provider:
         )
 
 
-@pytest.mark.parametrize("review", ["published", "in_review"])
+@pytest.mark.parametrize("review", ["published", "in_review", "rejected"])
 def test_crosspost_renders_submits_and_registers(
     cli: Cli, review: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     if importlib.util.find_spec("quickjs") is None:
         monkeypatch.setattr("pysci._cli.commands.crosspost.render_pdf", lambda *_: b"%PDF-test")
     assert cli("keygen").code == 0
-    draft = write_draft(cli.cwd / "draft")
+    draft = write_draft(
+        cli.cwd / "draft",
+        readme="# Result\n\nA display equation.\n\n$$\nx^2 + y^2 = z^2\n$$\n",
+    )
     local = cli("sign", str(draft), "--no-timestamp", "--output", "campaign", "--json")
     assert local.code == 0, local.stderr
     digest = local.result["publication_id"].removeprefix("sha256:")
@@ -118,12 +121,19 @@ def test_crosspost_renders_submits_and_registers(
     cli.transport = provider
 
     result = cli("crosspost", bundle, "--approval", str(approval), "--json")
-    assert result.code == (0 if review == "published" else 5), result.json
+    assert result.code == {"published": 0, "in_review": 5, "rejected": 6}[review], result.json
+    if review == "rejected":
+        assert not (cli.home / "alphaxiv" / f"{digest}.json").exists()
+        provider.calls.clear()
+        provider.review = "published"
+        result = cli("crosspost", bundle, "--approval", str(approval), "--json")
     if review == "in_review":
         assert provider.calls == ["catalog", "get_upload_instructions", "upload", "publish_paper"]
         wrong = cli("crosspost", bundle, "--published-url", URL.replace("fixture", "other"))
-        assert wrong.code == 5
-        result = cli("crosspost", bundle, "--published-url", URL.removesuffix("v1"), "--json")
+        assert wrong.code == 3
+        result = cli(
+            "crosspost", bundle, "--published-url", URL.replace("/abs/", "/pdf/") + ".pdf", "--json"
+        )
     assert result.code == 0, result.json
     assert result.result["alphaxiv_url"] == URL
     cli.env.pop("ALPHAXIV_API_KEY")

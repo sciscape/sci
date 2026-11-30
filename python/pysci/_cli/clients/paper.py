@@ -37,9 +37,11 @@ globalThis.render = (encoded) => {
   paper.signature = Uint8Array.fromBase64(paper.signature);
   paper.files = new Map(Object.entries(paper.files)
     .map(([name, payload]) => [name, Uint8Array.fromBase64(payload)]));
-  SciscapePaper.renderPaper(paper).then(
+  SciscapePaper.renderPaper(paper, {
+    digest: paper.manifest.digest, signerKey: paper.manifest.publicKey.x, authors: paper.authors
+  }).then(
     (bytes) => { globalThis.pdf = bytes.toBase64(); },
-    () => { globalThis.pdfFailed = true; }
+    (error) => { globalThis.renderError = String(error); }
   );
 };
 """
@@ -54,7 +56,7 @@ def _decode(data: str, encoding: str) -> str:
     return base64.b64decode(data).decode(encoding, errors="replace")
 
 
-def render_pdf(zip_bytes: bytes, verified: VerificationResult) -> bytes:
+def render_pdf(zip_bytes: bytes, verified: VerificationResult, authors: list[str]) -> bytes:
     """Render from the same immutable ZIP bytes that passed complete verification."""
     assert verified.ok
     assert verified.manifest is not None
@@ -71,6 +73,7 @@ def render_pdf(zip_bytes: bytes, verified: VerificationResult) -> bytes:
         filenames.append("LICENSE")
     with ZipFile(io.BytesIO(zip_bytes)) as zip_file:
         paper = {
+            "authors": authors,
             "manifest": {
                 "digest": manifest.digest,
                 "publicKey": manifest.public_key.to_jwk(),
@@ -95,8 +98,13 @@ def render_pdf(zip_bytes: bytes, verified: VerificationResult) -> bytes:
         while vm.execute_pending_job():
             pass
         pdf = vm.eval("globalThis.pdf")
-    except quickjs.JSException:
+        diagnostic = vm.eval("globalThis.renderError")
+    except quickjs.JSException as exc:
         pdf = None
+        diagnostic = str(exc)
     if not isinstance(pdf, str):
-        raise CliError("render_failed", "Could not render the SCI publication", Exit.INCOMPLETE)
+        reason = diagnostic.splitlines()[0][:180] if diagnostic else "renderer produced no PDF"
+        raise CliError(
+            "render_failed", f"Could not render the SCI publication: {reason}", Exit.INCOMPLETE
+        )
     return base64.b64decode(pdf)

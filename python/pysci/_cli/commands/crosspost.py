@@ -15,6 +15,7 @@ from pysci.keys import public_key_of
 from pysci.zipformat import BASELINE_ZIP_LIMIT
 
 from ..clients import alphaxiv
+from ..clients.http import NetworkError
 from ..clients.paper import render_pdf
 from ..context import Context
 from ..errors import CliError, Exit
@@ -68,8 +69,11 @@ def _approval(path: Path) -> dict[str, Any]:
 
 
 def run(args: argparse.Namespace, ctx: Context) -> Result:
-    with ctx.resolve(args.bundle).open("rb") as source:
-        zipped = source.read(BASELINE_ZIP_LIMIT + 1)
+    try:
+        with ctx.resolve(args.bundle).open("rb") as source:
+            zipped = source.read(BASELINE_ZIP_LIMIT + 1)
+    except OSError as exc:
+        raise CliError("bundle_unreadable", f"Could not read SCI ZIP: {exc.strerror}") from None
     if len(zipped) > BASELINE_ZIP_LIMIT:
         raise CliError(
             "bundle_size", "Cross-posting requires a baseline-sized SCI ZIP", Exit.INVALID
@@ -91,7 +95,7 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
             pdf_hash = saved["pdf_sha256"]
             if not isinstance(pdf_hash, str) or not re.fullmatch("[0-9a-f]{64}", pdf_hash):
                 raise ValueError
-        except (KeyError, ValueError):
+        except (KeyError, OSError, ValueError):
             raise CliError("receipt_invalid", "The cross-post receipt is invalid") from None
         stored_paper = saved.get("paper_id")
         if args.published_url:
@@ -128,7 +132,7 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
                 "Submit this publication to the Sciscape catalog first",
                 Exit.REFUSED,
             )
-        pdf = render_pdf(zipped, verified)
+        pdf = render_pdf(zipped, verified, approved["authors"])
         if len(pdf) > 50 * 1024 * 1024:
             raise CliError("pdf_too_large", "The rendered PDF exceeds 50 MiB", Exit.INVALID)
         pdf_hash = hashlib.sha256(pdf).hexdigest()
@@ -146,7 +150,19 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
             raise CliError(
                 "crosspost_exists", "A submission receipt already exists. Rerun to recover it."
             ) from None
-        status, url = alphaxiv.publish(ctx, pdf_id, digest, approved, token)
+        try:
+            status, url = alphaxiv.publish(ctx, pdf_id, digest, approved, token)
+        except NetworkError as exc:
+            if not exc.lost_response:
+                receipt.unlink(missing_ok=True)
+            raise
+        if status == "rejected":
+            receipt.unlink(missing_ok=True)
+            raise CliError(
+                "alphaxiv_rejected",
+                "AlphaXiv rejected the submission. Check the Publish dashboard.",
+                Exit.REFUSED,
+            )
         if status != "published" or url is None:
             raise CliError(
                 "alphaxiv_pending",

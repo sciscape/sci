@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from ..errors import CliError, Exit
 from .http import multipart
+from .index import service_result
 
 if TYPE_CHECKING:
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -144,6 +145,8 @@ def publish(
 def version_id(url: str, *, new_paper: bool = False) -> str:
     parsed = urlsplit(url)
     kind, _, paper = parsed.path.removeprefix("/").partition("/")
+    if kind == "pdf":
+        paper = paper.removesuffix(".pdf")
     if (
         parsed.scheme != "https"
         or parsed.netloc not in ("www.alphaxiv.org", "alphaxiv.org")
@@ -191,12 +194,10 @@ def register(
         body=body,
         headers={"Content-Type": content_type},
         deadline=ctx.deadline(None),
-        retry=False,
     )
-    if response.status != 200:
+    outcome = service_result(response, "AlphaXiv link")
+    if outcome["exit_code"] != Exit.OK:
+        error = outcome["error"]
         raise CliError(
-            "alphaxiv_link_failed",
-            f"Sciscape returned HTTP {response.status}. "
-            "Retry registration with the same saved receipt.",
-            Exit.INCOMPLETE,
+            error["code"], error["message"], outcome["exit_code"], retryable=error["retryable"]
         )
