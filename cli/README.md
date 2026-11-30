@@ -341,7 +341,7 @@ Create an API key in AlphaXiv Settings → MCP/API, then save it locally with
 
 ```sh
 sci submit publication.zip --archive https://github.com/lab/research \
-  --to https://sciscape.io --to alphaxiv.org --approval approved.json
+  --to sciscape.io --to alphaxiv.org --approval approved.json
 ```
 
 When AlphaXiv is the only explicit destination, SCI uses your configured index

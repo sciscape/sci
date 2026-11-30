@@ -164,7 +164,7 @@ def test_crosspost_renders_submits_and_registers(
         assert provider.calls == index_calls
         return
 
-    result = cli(*submit, "--to", "https://sciscape.io", *approval_args, "--json")
+    result = cli(*submit, "--to", "sciscape.io", *approval_args, "--json")
     assert result.code == {"published": 0, "in_review": 5, "rejected": 5}[review], result.json
     if review != "published":
         assert result.result["submissions"][0]["status"] == "registered"

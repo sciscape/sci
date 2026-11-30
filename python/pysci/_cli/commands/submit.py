@@ -70,6 +70,8 @@ def run(args: argparse.Namespace, ctx: Context) -> Result:
             if item.digest not in digests:
                 digests.append(item.digest)
     index = indexes[-1] if indexes else None
+    if index == "sciscape.io":
+        index = SCISCAPE
     if alphaxiv and index is None:
         index = ctx.config.index or SCISCAPE
     client = index_client(ctx, index)
@@ -181,6 +183,7 @@ or local signed inputs (a ZIP, a signed directory, or a folder of *.zip
 bundles; each is verified first and invalid candidates are not sent). Files
 must already be hosted (see `sci publish`).
 
+Use --to sciscape.io as shorthand for --to https://sciscape.io.
 Add --to alphaxiv.org to send the PDF for one local SCI ZIP after Sciscape
 admits it. If no index is specified, use the configured index or Sciscape.
 Run `sci auth alphaxiv`, install sci-protocol[alphaxiv], and supply --approval
@@ -246,7 +249,7 @@ unchanged bundle for catalog admission.
     },
     examples=(
         "sci submit ./campaign --to https://sciscape.io --archive https://github.com/lab/research",
-        "sci submit paper.zip --archive https://github.com/lab/research --to https://sciscape.io "
+        "sci submit paper.zip --archive https://github.com/lab/research --to sciscape.io "
         "--to alphaxiv.org --approval approved.json",
     ),
     run=run,
