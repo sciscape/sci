@@ -14,7 +14,7 @@ branches/tags to tags matching `pysci-v*`. Do this before the first release:
 an environment created implicitly by a workflow has no review protection.
 The owner must review the release commit and approve the publishing job.
 
-These instructions target the new SCI implementation at `azaho/sci`.
+These instructions target the new SCI implementation at `sciscape/sci`.
 The legacy implementation is maintained separately at `azaho/sci-legacy`.
 Configure the PyPI publisher for the final repository name, `sci`.
 
@@ -25,7 +25,7 @@ pending GitHub publisher with these exact values:
 | Field | Value |
 | --- | --- |
 | PyPI project name | `sci-protocol` |
-| Owner | `azaho` |
+| Owner | `sciscape` |
 | Repository name | `sci` |
 | Workflow name | `publish.yml` |
 | Environment name | `pypi` |
@@ -45,7 +45,7 @@ After the workflow is merged, run **Publish sci-protocol** manually from GitHub
 Actions, or:
 
 ```sh
-gh workflow run publish.yml --repo azaho/sci --ref main
+gh workflow run publish.yml --repo sciscape/sci --ref main
 ```
 
 A manual run builds, tests, and uploads the wheel and source archive as
@@ -61,7 +61,7 @@ workflow receive the same rehearsal on pull requests.
    first release:
 
    ```sh
-   gh release create pysci-v0.2.0 --repo azaho/sci --target main \
+   gh release create pysci-v0.2.0 --repo sciscape/sci --target main \
      --title "sci-protocol 0.2.0" --generate-notes
    ```
 
