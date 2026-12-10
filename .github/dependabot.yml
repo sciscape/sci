@@ -1,0 +1,36 @@
+version: 2
+
+updates:
+  # Workflows pin actions by commit SHA; Dependabot updates the SHA and its version comment.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
+
+  - package-ecosystem: uv
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ['*']
+
+  - package-ecosystem: npm
+    directory: /typescript
+    schedule:
+      interval: weekly
+    groups:
+      typescript:
+        patterns: ['*']
+
+  # Tools that audit and regenerate the conformance corpus.
+  - package-ecosystem: pip
+    directory: /protocol/test-vectors
+    schedule:
+      interval: weekly
+    groups:
+      test-vector-tools:
+        patterns: ['*']
