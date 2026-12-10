@@ -1,6 +1,6 @@
 # SCI CLI design
 
-Draft, 2026-11-07. Commands implement the [SCI protocol](../protocol/README.md) and the [Sciscape interfaces](https://github.com/azaho/sciscape/blob/main/DESIGN.md).
+Draft, 2026-11-07. Commands implement the [SCI protocol](../protocol/README.md) and the [Sciscape interfaces](https://github.com/sciscape/sciscape/blob/main/DESIGN.md).
 
 ## Commands
 
@@ -61,7 +61,7 @@ Use short SQLite write transactions after verification. Several processes on one
 
 #### Remote search
 
-Use `catalog_url` and `catalog_schema` under [Sciscape catalog queries](https://github.com/azaho/sciscape/blob/main/DESIGN.md#catalog-queries). The CLI constructs PostgREST requests and follows that interface's filters and pagination. Return newest admissions first.
+Use `catalog_url` and `catalog_schema` under [Sciscape catalog queries](https://github.com/sciscape/sciscape/blob/main/DESIGN.md#catalog-queries). The CLI constructs PostgREST requests and follows that interface's filters and pagination. Return newest admissions first.
 
 Return ID, title, abstract, signer, admission time, and publication URL. Label these results as catalog metadata. Search does not retrieve publication files or verify them locally.
 
@@ -215,13 +215,13 @@ For proof creation, accept a signed publication directory, ZIP, or revocation di
 
 Check returned response structure, status, and imprint; report trust checks separately. Append complete DER responses without duplicate bytes, using the protocol sidecar names. Write atomically. Preserve malformed existing sidecars and stop instead of appending to them.
 
-`--submit` sends publication proofs through [Sciscape timestamp submission](https://github.com/azaho/sciscape/blob/main/DESIGN.md#post-apisubmittimestamp). Use the configured index or `--to URL`. This mode requires catalog admission and cannot combine with `--tsa`. Submit revocation proofs with their revocation record.
+`--submit` sends publication proofs through [Sciscape timestamp submission](https://github.com/sciscape/sciscape/blob/main/DESIGN.md#post-apisubmittimestamp). Use the configured index or `--to URL`. This mode requires catalog admission and cannot combine with `--tsa`. Submit revocation proofs with their revocation record.
 
 ### `sci revoke [--output DIR | --submit DIR]`
 
 Require exactly one action. `--output DIR` creates the record under [SCI protocol §5.3](../protocol/README.md#53-key-revocation), outside publication directories. Explain its permanent effect before interactive creation. Noninteractive invocation explicitly requests creation; it does not submit the record.
 
-`--submit DIR` verifies under [SCI protocol §6.7](../protocol/README.md#67-revocation-checks) and calls [Sciscape revocation submission](https://github.com/azaho/sciscape/blob/main/DESIGN.md#post-apisubmitkey_revocation). Include an available timestamp sidecar. Use the configured index or `--to URL`.
+`--submit DIR` verifies under [SCI protocol §6.7](../protocol/README.md#67-revocation-checks) and calls [Sciscape revocation submission](https://github.com/sciscape/sciscape/blob/main/DESIGN.md#post-apisubmitkey_revocation). Include an available timestamp sidecar. Use the configured index or `--to URL`.
 
 ## Local settings
 
@@ -265,7 +265,7 @@ Retry the same signed inputs and request. A lost submission response is `outcome
 
 Every command accepts `--help`. Help lists arguments, options, defaults, outputs, file changes, network use, exit codes, and a complete example. Generate help from the command definitions so it matches the installed CLI. Top-level help shows local campaign and remote publishing workflows. `sci --version` reports the installed CLI version. Help and version output work offline without configuration or side effects.
 
-Report baseline eligibility, bundle verification, timestamps, associations, and revocation separately. Explicitly identify checks that were not performed. Use [SCI protocol §8.1.4](../protocol/README.md#814-publication-submission) for publication-submission errors and [Sciscape response contracts](https://github.com/azaho/sciscape/blob/main/DESIGN.md#shared-api-behavior) for its extensions. Errors show a code, explanation, and whether retrying may help; validation errors also identify the file or field, requirement, and observed value.
+Report baseline eligibility, bundle verification, timestamps, associations, and revocation separately. Explicitly identify checks that were not performed. Use [SCI protocol §8.1.4](../protocol/README.md#814-publication-submission) for publication-submission errors and [Sciscape response contracts](https://github.com/sciscape/sciscape/blob/main/DESIGN.md#shared-api-behavior) for its extensions. Errors show a code, explanation, and whether retrying may help; validation errors also identify the file or field, requirement, and observed value.
 
 | Exit | Meaning |
 | --- | --- |

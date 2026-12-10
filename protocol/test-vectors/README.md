@@ -2,7 +2,7 @@
 
 680 offline cases for [SCI protocol draft 0.1](../README.md). The catalog's
 `spec_sha256` pins the current specification bytes, matching
-[commit ae53adc](https://github.com/azaho/sci/blob/ae53adc8c81662bebcf551612521c62bb13bb9b3/protocol/README.md).
+[commit ae53adc](https://github.com/sciscape/sci/blob/ae53adc8c81662bebcf551612521c62bb13bb9b3/protocol/README.md).
 The catalog also contains a legacy `spec_commit` identifier; use `spec_sha256`
 to verify the current specification bytes. These fixtures combine
 both original corpora, update their expectations for the current draft, and add

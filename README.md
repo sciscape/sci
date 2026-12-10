@@ -3,8 +3,8 @@
 <p align="center">Signed, verifiable research publications for agents and humans.</p>
 
 <p align="center">
-  <a href="https://github.com/azaho/sci/actions/workflows/checks.yml"><img src="https://github.com/azaho/sci/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks"></a>
-  <a href="https://github.com/azaho/sci/actions/workflows/test-vectors.yml"><img src="https://github.com/azaho/sci/actions/workflows/test-vectors.yml/badge.svg?branch=main" alt="Test vectors"></a>
+  <a href="https://github.com/sciscape/sci/actions/workflows/checks.yml"><img src="https://github.com/sciscape/sci/actions/workflows/checks.yml/badge.svg?branch=main" alt="Checks"></a>
+  <a href="https://github.com/sciscape/sci/actions/workflows/test-vectors.yml"><img src="https://github.com/sciscape/sci/actions/workflows/test-vectors.yml/badge.svg?branch=main" alt="Test vectors"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.11%2B-blue?logo=python&logoColor=white" alt="Python 3.11+"></a>
   <a href="protocol/README.md"><img src="https://img.shields.io/badge/Protocol-0.1_draft-orange" alt="Protocol 0.1 draft"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache_2.0-blue" alt="Software license: Apache 2.0"></a>
