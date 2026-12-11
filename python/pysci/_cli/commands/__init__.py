@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from ..spec import Command
 from . import (
+    auth,
     check,
     claim,
     folders,
@@ -33,6 +34,7 @@ COMMANDS: tuple[Command, ...] = (
     verify.COMMAND,
     publish.COMMAND,
     submit.COMMAND,
+    auth.COMMAND,
     vote.COMMAND,
     keygen.COMMAND,
     claim.COMMAND,
